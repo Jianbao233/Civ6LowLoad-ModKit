@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Mod id="15074427-2f89-4e58-aa59-43b3cb26b823" version="1">
+  <Properties><Name>Community smoke test</Name></Properties>
+  <InGameActions>
+    <UpdateDatabase id="TestData"><File>check.sql</File></UpdateDatabase>
+    <AddGameplayScripts id="TestScript"><File>check.lua</File></AddGameplayScripts>
+  </InGameActions>
+  <Files><File>check.lua</File><File>check.sql</File></Files>
+</Mod>

@@ -1,0 +1,2 @@
+CREATE TABLE CommunitySmoke (Value INTEGER NOT NULL);
+INSERT INTO CommunitySmoke VALUES (73);

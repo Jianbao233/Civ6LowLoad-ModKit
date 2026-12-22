@@ -1,0 +1,5 @@
+[
+  {"name":"write","phase":"before-save","code":"Game:SetProperty('CommunityMarker',73); return true","expected":"true"},
+  {"name":"reload","after":0,"code":"return Game:GetProperty('CommunityMarker')","expected":"73"},
+  {"name":"next","after":1,"code":"return Game:GetProperty('CommunityMarker')","expected":"73"}
+]

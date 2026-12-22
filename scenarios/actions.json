@@ -1,0 +1,7 @@
+[
+  {"name":"population","code":"return Test.SetPopulation(0,4)","expected":"true"},
+  {"name":"read_population","code":"return Players[0]:GetCities():GetCapitalCity():GetPopulation()","expected":"4"},
+  {"name":"research","actor":1,"code":"return Test.Research('TECH_MINING')","expected":"true"},
+  {"name":"read_research","code":"return Test.ExpectResearch(1,'TECH_MINING')","expected":"true"},
+  {"name":"turn","after":1,"code":"return Game:GetProperty('CommunityTurn')==Game.GetCurrentGameTurn()","expected":"true"}
+]

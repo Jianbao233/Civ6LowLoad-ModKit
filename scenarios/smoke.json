@@ -1,0 +1,4 @@
+[
+  {"name":"sql", "code":"for row in GameInfo.CommunitySmoke() do return row.Value end;return -1","expected":"73"},
+  {"name":"callback","after":1,"code":"return Game:GetProperty('CommunityTurn')==Game.GetCurrentGameTurn()","expected":"true"}
+]
