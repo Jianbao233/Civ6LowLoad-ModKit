@@ -17,7 +17,7 @@ from d_session import HERE
 from twin_guard import memory
 
 QUEUE=HERE/"runs"/"d-queue"
-PROFILES={"gaming":2,"work":4,"night":8}
+PROFILES={"play":1,"gaming":2,"work":4,"night":8}
 
 
 def put(path,obj):
@@ -162,7 +162,7 @@ def serve(profile,jobs=None):
                         job=get(path)
                         args=validate(job["argv"])
                         reserved=sum(item["reserved_mib"] for _,item in active.values())
-                        if not admit(d_lab.slots(args),*memory(),reserved,retail_active()):
+                        if not admit(d_lab.slots(args),*memory(),reserved,profile=="play" or retail_active()):
                             waiting.append(path.stem)
                             if time.time()-path.stat().st_mtime>90:
                                 break
@@ -205,6 +205,7 @@ def submit(argv,coalesce=False):
                                 and not path.with_suffix(".result").exists()):
                             return path.stem
             publish()
+            request["submitted"]=time.time()
             put(QUEUE/(name+".pending"),request)
     return name
 
@@ -219,7 +220,7 @@ def replay(source):
         raise ValueError("Original command mismatch")
     name=next_id()
     ticket=QUEUE/"inputs"/original["frozen"]/(original["sha256"]+d_freeze.TICKET)
-    request=dict(original,replay_of=source,coalesce=False,
+    request=dict(original,replay_of=source,coalesce=False,submitted=time.time(),
                  argv=d_freeze.dispatch(ticket,validate(snapshot["argv"])))
     put(QUEUE/(name+".pending"),request)
     return name
@@ -271,6 +272,8 @@ def main(argv):
     a=parser.parse_args(argv)
     if a.op=="serve":
         return serve(a.profile,a.jobs)
+    if a.op=="start" and a.profile=="play" and (current:=live()) and current.get("profile")!="play":
+        raise RuntimeError("Another profile is already active. It has not been changed.")
     if a.op=="start" and not live():
         with (QUEUE/"service.log").open("ab") as log:
             proc=subprocess.Popen([sys.executable,"-B","-X","utf8",__file__,"serve","--profile",a.profile,
