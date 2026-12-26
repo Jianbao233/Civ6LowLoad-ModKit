@@ -192,6 +192,11 @@ def stage(project,folder,output,seats,criteria=(),snapshot_only=False):
                 e.update(sha256=d_session.core_play.file_sha(data/e["name"]),bytes=(data/e["name"]).stat().st_size)
                 plan["gameplay_db"]=e["sha256"]
         profiles.record(data/"archive.json",manifest_data)
+        if (output/"session.json").is_file():
+            import compat_receipt
+            meta=json.loads((output/"session.json").read_bytes())
+            if "compatibility" in meta:
+                plan["db"]=compat_receipt.database(data/d_db_cache.DB,folder/d_db_cache.DB,meta.get("real_map"))
         profiles.record(output/"project.json",plan)
         try:
             yield data,scripts,plan

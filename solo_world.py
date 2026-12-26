@@ -184,6 +184,17 @@ def diagnose_changes(changes,cut,states):
                                                for row in diff for x in row["differences"]))
 
 
+def freeze_scripts(scripts, manifests, folder):
+    copies=[]
+    expected=[s for m in manifests for s in m["scripts"]]
+    for index,(file,sha) in enumerate(zip(scripts,expected,strict=True)):
+        dest=folder/str(index)
+        dest.mkdir()
+        lab.copy_checked(file,dest,sha)
+        copies.append(dest/file.name)
+    return copies
+
+
 def run(root,archive,after,more,projects=(),*,scenario=None,watch=(),required=()):
     import psutil
     from twin_guard import memory
@@ -194,60 +205,67 @@ def run(root,archive,after,more,projects=(),*,scenario=None,watch=(),required=()
     proc.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
     proc.cpu_affinity(proc.cpu_affinity()[-2:])
     scripts,manifests=gameplay(projects)
-    info=save_archive.verify(archive)
-    require(info["schema"]==save_archive.SCHEMA,"Expected single-player preview archive")
-    profiles.record(root/"source.json",info)
-    first=info["turn"]
-    cut=first+after
-    req=dict(projects=manifests,first=first,cut=cut,end=cut+more,marker=secrets.token_hex(12),
-             plots=info["receipt"]["width"]*info["receipt"]["height"])
-    # Same BOM/newline normalization as core_payload, before either worker starts.
-    req["runtime_scripts"]=[hashlib.sha256(f.read_text(encoding="utf-8-sig").encode("utf8")).hexdigest()
-                            for f in scripts]
-    if scenario is not None:
-        raw=scenario.read_bytes()
-        req["before_actions"]=True
-        req["scenario"]=json.loads(raw.decode("utf-8-sig"))
-        require(req["scenario"],"Empty scenario")
-        req["scenario_sha256"]=hashlib.sha256(raw).hexdigest()
-        (root/"scenario.json").write_bytes(raw)
-    req.update(watch=list(watch),required=list(required))
-    validate_options(req)
-    profiles.record(root/"request.json",req)
-    actual=[]
-    before=[]
-    for name in ("straight","resume"):
-        straight=name=="straight"
-        place=root/name
-        place.mkdir()
-        source=archive/save_archive.SAVE
-        args=play.parse(["--save",str(source),"--expect-save-sha256",info["files"][0]["sha256"],
-            "--expect-turn",str(first),"--snapshot",str(archive),"--interactive","--turns",
-            str((after if straight else 0)+more+1),"--probe",str(HERE/"lab_state.lua"),"--info","Buildings"])
-        args.gameplay=scripts
-        args.scenario_texts=[x["code"] for x in req.get("scenario",[])]
-        if not straight:
-            args.solo_stream=(root/"checkpoint.xp2",sha,cut)
-        driver=Driver(req,straight)
-        with tempfile.TemporaryDirectory(dir=play.scratch(1),prefix="llqa-branch-") as tmp:
-            base=Path(tmp)
-            if straight:
-                (base/"solo.allow").touch(exist_ok=False)
-            elif after:
-                (base/"solo-auto.allow").touch(exist_ok=False)
-            result=play.trial(args,place,base,broker=driver)
-            actual.append(driver.states)
-            before.append(driver.before)
-            require(driver.done and result["final_turn"]==cut+more,"Incomplete solo branch")
-            profiles.record(place/"results.json",result)
-            if straight:
-                stream=base/"0"/"checkpoint.xp2"
-                sha=lab.file_sha(stream)
-                lab.copy_checked(stream,root,sha)
-    changes=compare(actual,before)
-    if any(c["differences"] for c in changes):
-        profiles.record(root/"divergence.json",changes)
-    require(gameplay(projects)==(scripts,manifests),"Gameplay scripts changed during branching")
+    with tempfile.TemporaryDirectory(dir=play.scratch(1),prefix="llqa-solo-scripts-") as directory:
+        source_scripts=scripts
+        scripts=freeze_scripts(source_scripts,manifests,Path(directory))
+        require(gameplay(projects)==(source_scripts,manifests),"Gameplay scripts changed during staging")
+        info=save_archive.verify(archive)
+        require(info["schema"]==save_archive.SCHEMA,"Expected single-player preview archive")
+        profiles.record(root/"source.json",info)
+        first=info["turn"]
+        cut=first+after
+        req=dict(projects=manifests,first=first,cut=cut,end=cut+more,marker=secrets.token_hex(12),
+                 plots=info["receipt"]["width"]*info["receipt"]["height"])
+        # Same BOM/newline normalization as core_payload, before either worker starts.
+        req["runtime_scripts"]=[hashlib.sha256(f.read_text(encoding="utf-8-sig").encode("utf8")).hexdigest()
+                                for f in scripts]
+        if scenario is not None:
+            raw=scenario.read_bytes()
+            req["before_actions"]=True
+            req["scenario"]=json.loads(raw.decode("utf-8-sig"))
+            require(req["scenario"],"Empty scenario")
+            req["scenario_sha256"]=hashlib.sha256(raw).hexdigest()
+            (root/"scenario.json").write_bytes(raw)
+        import compat_receipt
+        req.update(watch=list(watch),required=list(required),compatibility=compat_receipt.capture(),
+                   db=compat_receipt.database(archive/"DebugGameplay.sqlite"))
+        validate_options(req)
+        profiles.record(root/"request.json",req)
+        actual=[]
+        before=[]
+        for name in ("straight","resume"):
+            straight=name=="straight"
+            place=root/name
+            place.mkdir()
+            source=archive/save_archive.SAVE
+            args=play.parse(["--save",str(source),"--expect-save-sha256",info["files"][0]["sha256"],
+                "--expect-turn",str(first),"--snapshot",str(archive),"--interactive","--turns",
+                str((after if straight else 0)+more+1),"--probe",str(HERE/"lab_state.lua"),"--info","Buildings"])
+            args.gameplay=scripts
+            args.scenario_texts=[x["code"] for x in req.get("scenario",[])]
+            if not straight:
+                args.solo_stream=(root/"checkpoint.xp2",sha,cut)
+            driver=Driver(req,straight)
+            with tempfile.TemporaryDirectory(dir=play.scratch(1),prefix="llqa-branch-") as tmp:
+                base=Path(tmp)
+                if straight:
+                    (base/"solo.allow").touch(exist_ok=False)
+                elif after:
+                    (base/"solo-auto.allow").touch(exist_ok=False)
+                result=play.trial(args,place,base,broker=driver)
+                actual.append(driver.states)
+                before.append(driver.before)
+                require(driver.done and result["final_turn"]==cut+more,"Incomplete solo branch")
+                profiles.record(place/"results.json",result)
+                if straight:
+                    stream=base/"0"/"checkpoint.xp2"
+                    sha=lab.file_sha(stream)
+                    lab.copy_checked(stream,root,sha)
+        changes=compare(actual,before)
+        if any(c["differences"] for c in changes):
+            profiles.record(root/"divergence.json",changes)
+        require([lab.file_sha(f) for f in scripts]==[s for m in manifests for s in m["scripts"]],
+                "Frozen Gameplay input changed during branching")
     require(save_archive.verify(archive)==info,"Archive changed during branching")
 
 
@@ -280,6 +298,8 @@ def verify(root,*,diagnose=False):
         place=root/name
         straight=name=="straight"
         data=read(place,"inputs")
+        import compat_receipt
+        compat_receipt.verify(req.get("compatibility"),data,req.get("db"))
         result=read(place,"results")
         save=data["save"]
         require(save["sha256"]==info["files"][0]["sha256"] and

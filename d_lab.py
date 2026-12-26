@@ -166,11 +166,13 @@ def main(argv):
         if not 1<=len(group)<=a.cpus or not set(group)<=set(allowed):
             raise ValueError("CPU group outside inherited affinity")
         proc.cpu_affinity(group)
+        import compat_receipt
+        stamp=compat_receipt.capture()
         real_map=None
         if a.real_map:
             import d_realmap
             real_map=dict(d_realmap.load(a.real_map,a.players),path=str(a.real_map.resolve(strict=True)))
-        profiles.record(root/"session.json",dict(real_map=real_map,mode=a.mode,case=getattr(a,"case",None),players=a.players,
+        profiles.record(root/"session.json",dict(compatibility=stamp,real_map=real_map,mode=a.mode,case=getattr(a,"case",None),players=a.players,
                         seed=a.seed,queue_sha256=ticket,state_detail=a.state_detail,actions=getattr(a,"actions",False),
                         turns=a.turns,cpus=a.cpus,cpu_set=proc.cpu_affinity(),transport="XP2-local-TCP",client=False,trace_moves=True,
                         settle=a.settle,restart_guest=a.restart_guest,rejoin=a.rejoin,handoff=a.handoff,required=a.require_event,code=d_report.sources()))
@@ -190,6 +192,8 @@ def main(argv):
         print("Elapsed %.2fs"%(time.monotonic()-start))
         return 0
     except Exception as e:
+        if hasattr(e,"report"):
+            profiles.record(root/"runtime-drift.json",e.report)
         profiles.record(root/"failure.json",dict(error=type(e).__name__,detail=str(e)[:1024]))
         if (root/"divergence.json").exists():
             try:

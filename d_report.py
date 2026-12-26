@@ -178,6 +178,8 @@ def evaluate(root):
     require(not joint and meta["mode"]=="run","Expected community scenario")
     scripts=[r for r in db["actions"] if r["enabled"] and r["action"]=="AddGameplayScripts"]
     extra={}
+    if "compatibility" in meta:
+        extra.update(compatibility=meta["compatibility"],db=db["db"])
     checks=0
     if meta.get("rejoin"):
         names=[s["name"] for s in plan]
@@ -227,6 +229,8 @@ def evaluate(root):
         shared=ext["hashes"]
         if not seat:
             shared_inputs=shared
+        import compat_receipt
+        compat_receipt.verify(meta.get("compatibility"),data,db.get("db"),meta.get("real_map"))
         require(shared_inputs==shared and "map-header.bin" in shared,"Different shared inputs")
         proc=read(p,"process")
         result=read(p,"results")

@@ -614,7 +614,7 @@ def victory_key(gameplay, index):
 
 
 def source_hashes():
-    names = {"core_lab.cpp", "core_lab_save.py", "core_lab.py", "core_play.py",
+    names = {"compat_receipt.py", "compat_runtime.py", "compat_data.py", "core_lab.cpp", "core_lab_save.py", "core_lab.py", "core_play.py",
              "core_info.py", "core_payload.py", "core_runtime.lua", "installation.py", "profiles.py", "exit_guard.py", "twin_guard.py"}
     for pattern in ("core_*.inl", "core_*.h", "core_fresh.py", "core_commands.py"):
         names.update(path.name for path in lab.HERE.glob(pattern))

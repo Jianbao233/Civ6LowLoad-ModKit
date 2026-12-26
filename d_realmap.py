@@ -5,14 +5,15 @@ from pathlib import Path
 import struct
 
 if __package__:
-    from . import d_diff
+    from . import compat_data, d_diff
 else:
-    import d_diff
+    import compat_data, d_diff
 
 
 WIDTH, HEIGHT = 44, 26
 N = WIDTH * HEIGHT
-HEADER = dict(format="xp2-duel-layers-v2",width=WIDTH,height=HEIGHT,turn=1)
+LEGACY = dict(format="xp2-duel-layers-v2",width=WIDTH,height=HEIGHT,turn=1)
+HEADER = dict(LEGACY, format="xp2-duel-layers-v3")
 
 
 def check(ok, reason):
@@ -29,7 +30,33 @@ def tiles(state):
 
 def check_world(state,meta):
     check(state["turn"]=="1","Expected T1 readback")
-    check(hashlib.sha256(encode(tiles(state),meta["multi"])).hexdigest()==meta["sha256"],"Imported map differs from Gameplay")
+    rows = tiles(state)
+    check(hashlib.sha256(encode(rows, meta["multi"])).hexdigest()==meta["sha256"], "Imported map differs from Gameplay")
+    if meta.get("format") == HEADER["format"]:
+        check(_usage(rows) == meta.get("usage"), "Imported map type usage differs from Gameplay")
+
+
+def _usage(rows):
+    return {name: sorted({row[index] for row in rows if row[index] >= 0})
+            for index, name in enumerate(("Terrains", "Features", "Resources"))}
+
+
+def _multi(usage, layout):
+    for name, count in layout["counts"].items():
+        check(all(type(i) is int and 0 <= i < count for i in usage[name]), f"Unknown map ID in {name}")
+    return [layout["lengths"].get(i, 0) if i in usage["Features"] else 0 for i in range(40)]
+
+
+def check_database(meta, gameplay_path):
+    """Check the exporting snapshot and each staged Gameplay database before launch."""
+    layout = compat_data.map_layout(gameplay_path)
+    check(meta.get("map_types") == layout["map_types"], "Map type order or feature size changed")
+    check(meta["multi"] == _multi(meta["usage"], layout), "Feature sizes differ from Gameplay")
+    return layout["map_types"]
+
+
+def _binding(data):
+    return hashlib.sha256("".join(data[k] for k in ("sha256", "save_sha256", "map_types")).encode()).hexdigest()
 
 
 def export(folder):
@@ -57,16 +84,14 @@ def export(folder):
         _,response=[r for r in core_play.read_events(out/"worker.log") if r["phase"]=="command"]
         rows=[list(map(int,item.split(","))) for item in response["value"].split(";")]
     check(info==save_archive.verify(folder),"Archive changed")
-    import sqlite3
-    from contextlib import closing
-    with closing(sqlite3.connect((folder/"DebugGameplay.sqlite").as_uri()+"?mode=ro&immutable=1",uri=True)) as db:
-        db.execute("PRAGMA trusted_schema=OFF")
-        lengths=dict(db.execute("SELECT rowid-1,Tiles FROM Features WHERE Tiles>1"))
-    multi=[lengths.get(i,0) if any(r[1]==i for r in rows) else 0 for i in range(40)]
-    raw=encode(rows,multi)
-    target=folder/"map.json"
-    data=dict(HEADER,save_sha256=info["files"][0]["sha256"],tiles=rows,multi=multi,
-              sha256=hashlib.sha256(raw).hexdigest())
+    layout = compat_data.map_layout(folder / "DebugGameplay.sqlite")
+    multi = _multi(_usage(rows), layout)
+    raw = encode(rows, multi)
+    target = folder / "map.json"
+    data = dict(HEADER, save_sha256=info["files"][0]["sha256"], tiles=rows, multi=multi,
+                sha256=hashlib.sha256(raw).hexdigest(), map_types=layout["map_types"])
+    data["binding"] = _binding(data)
+    check(info == save_archive.verify(folder), "Archive changed during map export")
     profiles.record(target,data)
     return dict(status="EXPORTED",path=str(target),plots=N,features=sum(t[1]>=0 for t in rows),
                 resources=sum(t[2]>=0 for t in rows))
@@ -117,7 +142,10 @@ def source(path,seats):
     check(type(seats) is int and 2<=seats<=8,"Expected 2..8 seats")
     check(path.stat().st_size<=65536,"Map file too large")
     data=json.loads(path.read_bytes())
-    check(all(data.get(k)==v for k,v in HEADER.items()),"Unsupported map")
+    check(isinstance(data, dict) and all(data.get(k)==v for k,v in HEADER.items()),
+          "Unsupported map; export again using community.py map")
+    check(all(compat_data.valid_digest(data.get(k)) for k in ("sha256", "save_sha256", "map_types"))
+          and data.get("binding") == _binding(data), "Invalid map type binding")
     raw=encode(data["tiles"],data["multi"])
     check(hashlib.sha256(raw).hexdigest()==data["sha256"],"Map changed")
     return data,raw
@@ -132,14 +160,21 @@ def load(path,seats):
     ident=2166136261
     for value in raw:
         ident=((ident^value)*16777619)&0xffffffff
-    return dict(HEADER,sha256=data["sha256"],save_sha256=data["save_sha256"],terrain_id=ident,players=seats,multi=data["multi"],
+    return dict(HEADER, map_types=data["map_types"], binding=data["binding"], usage=_usage(data["tiles"]),
+                sha256=data["sha256"],save_sha256=data["save_sha256"],terrain_id=ident,players=seats,multi=data["multi"],
                 features=sum(t[1]>=0 for t in data["tiles"]),resources=sum(t[2]>=0 for t in data["tiles"]))
 
 
 def verify(meta,ext,generated):
     check(ext["hashes"]["real-map.bin"]==meta["sha256"] and ext["fresh"] and ext.get("seed") is None,
           "Map payload mismatch")
-    check(all(meta.get(k)==v for k,v in HEADER.items()),"Map source mismatch")
+    # Legacy receipts can still be inspected. source() never accepts them for a new import.
+    if meta.get("format") == LEGACY["format"]:
+        check(all(meta.get(k)==v for k,v in LEGACY.items()) and "map_types" not in meta, "Map source mismatch")
+    else:
+        check(all(meta.get(k)==v for k,v in HEADER.items()), "Map source mismatch")
+        check(compat_data.valid_digest(meta.get("map_types")) and meta.get("binding") == _binding(meta),
+              "Invalid map type binding")
     expected=dict(map="real-duel",plots=N,terrain_id=meta["terrain_id"],features=meta["features"],
                   resources=meta["resources"],checked=N,stream_bytes=0)
     check(all(generated.get(k)==v for k,v in expected.items()) and
