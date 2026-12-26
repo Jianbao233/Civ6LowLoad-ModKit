@@ -1,5 +1,7 @@
 # Civ6LowLoad ModKit
 
+已有本机归档可直接运行 `python -B community.py suite --run duel`。想测自己的 Mod，先看 [游戏更新、回归套件与项目自测](COMPATIBILITY.md)。遇到版本不符时可先做静态分析与历史回执复核。
+
 **非官方 Mod 回归测试工具 · Windows x64 · Steam《文明 VI》风云变幻**
 
 用自己的 XP2 引擎对可信 Mod 的数据库和 Gameplay Lua 做无头回归。测试进程没有窗口和音频，双端及多人测试只连本机。不启动游戏客户端或 Steam，不修改 Mods 目录。

@@ -1,5 +1,7 @@
 # 给接手测试的 Agent
 
+先读 [版本检查与回归](COMPATIBILITY.md)。游戏更新后先用 `community.py runtime --json`，未命中就停止执行原生测试。按个人归档选择 `suite --run duel` 或 `suite --run all`，用 `verify` 回查。接入具体项目用 `scaffold --project` 生成本地草稿，确认后补业务断言，用 `coverage` 核实事件。双席对照用 `compare OLD NEW`。仅跑套件不能给 Mod 签收。
+
 先读 [使用边界](NOTICE.md) 和 [安全说明](SECURITY.md)。在仓库根执行。检查工作树和目标项目是否可信。只在本机运行获准的项目和脚本。不要上传本机路径、存档、数据库、运行目录或完整日志。不要启动客户端、停别人的进程、部署 Mod、修改系统设置或对外发布。Lua、SQL、原生插件有执行能力，进程隔离不构成安全沙箱。
 
 ## English quick start

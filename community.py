@@ -25,6 +25,11 @@ def doctor(args):
             raise ValueError("Select a local Windows installation")
         os.environ["CIV6_GAME"]=str(args.game_root.resolve(strict=True))
     import installation as i, core_lab as lab, core_play, core_payload, save_archive, profiles
+    import compat_runtime
+    report=compat_runtime.runtime_report()
+    if not report["ok"]:
+        emit(status="BLOCKED",runtime=report)
+        return 1
     if not i.EXE.is_file():
         raise FileNotFoundError("Windows Steam installation not found. Use doctor --game-root PATH")
     native=lab.PINNED | {core_play.ICU:core_play.ICU_SHA,core_payload.CONGRESS:core_payload.CONGRESS_SHA}
@@ -38,7 +43,7 @@ def doctor(args):
     if args.game_root:
         profiles.record(i.CONFIG,{"game":str(i.GAME)})
     missing=[n for n in save_archive.DBS if not (i.CACHE/n).is_file()]
-    emit(status="READY",native_files=len(native),compiler=compiler.name,built=args.build,
+    emit(status="READY",runtime=report,native_files=len(native),compiler=compiler.name,built=args.build,
          free_mib=shutil.disk_usage(HERE).free//2**20,missing_cache=missing,
          next=GUIDE if missing else "prepare --auto")
 
@@ -120,6 +125,13 @@ def main(argv):
         raise RuntimeError("Expected a local runs directory without links")
     if Path.cwd().resolve()!=HERE:
         raise ValueError("Change to the repository root first")
+    commands={"runtime","compare","coverage","capacity","data","scaffold","suite"}
+    if argv and argv[0]=="export":
+        return child("compat_compare.py",*argv)
+    if argv and argv[0]=="compare" and len(argv)>1 and argv[1] not in ("compare","export","--help","-h"):
+        return child("compat_compare.py",*argv)
+    if argv and argv[0] in commands:
+        return child("compat_"+argv[0]+".py",*argv[1:])
     if argv and argv[0] in ("run","solo","inspect","queue","submit"):
         mode,*args=argv
         if mode=="inspect":
@@ -134,7 +146,7 @@ def main(argv):
         if mode=="submit":
             return child("d_queue.py","run","run",*args)
         return child("d_lab.py","run",*args)
-    p=argparse.ArgumentParser(description=__doc__,epilog="Also: inspect, run, submit, queue, solo. Use --help after the command.")
+    p=argparse.ArgumentParser(description=__doc__,epilog="Also: inspect, run, submit, queue, solo, runtime, data, coverage, suite, compare, export, capacity, scaffold. Use --help after the command.")
     sp=p.add_subparsers(dest="mode",required=True)
     a=sp.add_parser("doctor")
     a.add_argument("--game-root",type=Path)
@@ -153,7 +165,7 @@ def main(argv):
     sp.add_parser("verify").add_argument("batch",type=Path)
     args=p.parse_args(argv)
     if args.mode=="doctor":
-        doctor(args)
+        return doctor(args) or 0
     elif args.mode=="prepare":
         prepare(args)
     elif args.mode=="saves":
@@ -169,6 +181,8 @@ def main(argv):
         import d_realmap
         emit(**d_realmap.export(selection("duel")))
     elif args.mode=="verify":
+        if (args.batch/"suite.json").exists():
+            return child("compat_suite.py","--verify",args.batch)
         if (args.batch/"request.json").exists():
             return child("solo_world.py","--verify",args.batch)
         return child("d_lab.py","verify",args.batch)
